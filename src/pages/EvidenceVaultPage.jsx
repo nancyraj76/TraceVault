@@ -21,6 +21,7 @@ import {
 import { useNavigate } from 'react-router-dom'
 import DashboardSidebar from '../components/DashboardSidebar.jsx'
 import ThemeToggle from '../components/ThemeToggle.jsx'
+import { useEvidence } from '../context/useEvidence.js'
 
 const SAMPLE_RECORDS = [
   { id: 'sample-audio', name: 'interview-recording.wav', type: 'Audio', sizeBytes: 4820000, uploadedAt: '2026-11-14T09:25:00', status: 'Verified', source: 'sample' },
@@ -130,13 +131,6 @@ function OverviewCard({ label, value, detail, icon: Icon, tone }) {
   )
 }
 
-async function calculateSha256(file) {
-  if (!globalThis.crypto?.subtle) throw new Error('Web Crypto is unavailable in this browser.')
-  const bytes = await file.arrayBuffer()
-  const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes)
-  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
-}
-
 function EvidencePreview({ record, textPreview, textLoading }) {
   if (record.source === 'sample') {
     return <PreviewMessage icon={FolderClosed} text="This is an illustrative sample record. No file is stored for preview." />
@@ -191,12 +185,7 @@ function EvidenceDetails({ record, onClose, onRemove, textPreview, textLoading }
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [onClose])
 
-  const history = record.source === 'upload'
-    ? [
-      { label: 'Added to this browser session', date: record.uploadedAt },
-      ...(record.hash ? [{ label: 'SHA-256 calculated locally', date: record.hashCalculatedAt }] : []),
-    ]
-    : []
+  const history = record.source === 'upload' ? record.history || [] : []
 
   return (
     <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-slate-950/55 p-3 backdrop-blur-[2px] sm:p-6" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}>
@@ -248,7 +237,7 @@ function EvidenceDetails({ record, onClose, onRemove, textPreview, textLoading }
             <div className="flex items-center gap-2"><Clock3 className="h-4 w-4 text-[var(--tv-accent)]" aria-hidden="true" /><h3 className="m-0 text-xs font-semibold text-[var(--tv-navy)]" id="history-title">Evidence history</h3></div>
             {history.length ? (
               <ol className="mb-0 mt-3 grid gap-3 pl-5">
-                {history.map((event) => <li className="text-[11px] text-[var(--tv-ink-68)]" key={event.label}><span className="font-medium text-[var(--tv-navy)]">{event.label}</span><span className="mt-0.5 block text-[10px] text-[var(--tv-ink-53)]">{formatDate(event.date, true)}</span></li>)}
+                {history.map((event) => <li className="text-[11px] text-[var(--tv-ink-68)]" key={event.id || `${event.label}-${event.date}`}><span className="font-medium text-[var(--tv-navy)]">{event.label}</span><span className="mt-0.5 block text-[10px] text-[var(--tv-ink-53)]">{formatDate(event.date, true)}</span></li>)}
               </ol>
             ) : <p className="mb-0 mt-3 text-[11px] leading-relaxed text-[var(--tv-ink-62)]">No browser-session activity is available for this sample record.</p>}
             <p className="mb-0 mt-3 text-[10px] text-[var(--tv-ink-48)]">Session activity only; this is not a custody log.</p>
@@ -275,10 +264,8 @@ function Metadata({ label, value }) {
 function EvidenceVaultPage() {
   const navigate = useNavigate()
   const inputRef = useRef(null)
-  const previewUrlsRef = useRef(new Map())
   const mountedRef = useRef(false)
-  const idSequence = useRef(0)
-  const [uploads, setUploads] = useState([])
+  const { uploads, addUpload, removeUpload, calculateHashForUpload } = useEvidence()
   const [query, setQuery] = useState('')
   const [typeFilter, setTypeFilter] = useState('All file types')
   const [statusFilter, setStatusFilter] = useState('All statuses')
@@ -288,12 +275,7 @@ function EvidenceVaultPage() {
 
   useEffect(() => {
     mountedRef.current = true
-    const previewUrls = previewUrlsRef.current
-    return () => {
-      mountedRef.current = false
-      for (const url of previewUrls.values()) URL.revokeObjectURL(url)
-      previewUrls.clear()
-    }
+    return () => { mountedRef.current = false }
   }, [])
 
   const records = useMemo(() => [...uploads, ...SAMPLE_RECORDS], [uploads])
@@ -331,16 +313,6 @@ function EvidenceVaultPage() {
     return () => { cancelled = true }
   }, [selectedId, selectedNeedsTextPreview, selectedPreviewFile])
 
-  function removeUpload(id) {
-    const objectUrl = previewUrlsRef.current.get(id)
-    if (objectUrl) {
-      URL.revokeObjectURL(objectUrl)
-      previewUrlsRef.current.delete(id)
-    }
-    setUploads((current) => current.filter((record) => record.id !== id))
-    setSelectedId((current) => current === id ? null : current)
-  }
-
   async function addFiles(fileList) {
     const selectedFiles = Array.from(fileList || [])
     const validFiles = []
@@ -358,45 +330,14 @@ function EvidenceVaultPage() {
     else if (validFiles.length) setUploadMessage('Files are being prepared locally. They remain in this browser session only.')
     else if (!selectedFiles.length) setUploadMessage('')
 
-    const createdRecords = validFiles.map(({ file, category }) => {
-      idSequence.current += 1
-      const id = `upload-${Date.now()}-${idSequence.current}`
-      const uploadedAt = new Date().toISOString()
-      const previewUrl = URL.createObjectURL(file)
-      previewUrlsRef.current.set(id, previewUrl)
-      return {
-        id,
-        name: file.name,
-        type: categoryLabel(category),
-        sizeBytes: file.size,
-        uploadedAt,
-        status: 'Pending Review',
-        source: 'upload',
-        file,
-        previewUrl,
-        hash: null,
-        hashState: 'Calculating SHA-256 locally…',
-        processing: true,
-      }
-    })
+    const createdRecords = validFiles.map(({ file, category }) => addUpload(file, categoryLabel(category)))
 
     if (!createdRecords.length) return
-    setUploads((current) => [...createdRecords, ...current])
     for (const record of createdRecords) {
       try {
-        const hash = await calculateSha256(record.file)
-        const hashCalculatedAt = new Date().toISOString()
-        if (mountedRef.current) {
-          setUploads((current) => current.map((item) => item.id === record.id
-            ? { ...item, hash, hashState: '', hashCalculatedAt, processing: false }
-            : item))
-        }
+        await calculateHashForUpload(record.id, record.file)
       } catch {
-        if (mountedRef.current) {
-          setUploads((current) => current.map((item) => item.id === record.id
-            ? { ...item, hashState: 'SHA-256 could not be calculated in this browser.', processing: false }
-            : item))
-        }
+        // The shared evidence context records a clear hash state on failure.
       }
     }
     if (mountedRef.current) {

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import {
   Archive,
   ArrowRight,
@@ -12,6 +12,7 @@ import {
   FolderClosed,
   LockKeyhole,
   MessageCircle,
+  Settings,
   ShieldCheck,
   Sparkles,
   UserRound,
@@ -19,6 +20,7 @@ import {
 } from 'lucide-react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import DashboardSidebar from '../components/DashboardSidebar.jsx'
+import SettingsPanel from '../components/SettingsPanel.jsx'
 import ThemeToggle from '../components/ThemeToggle.jsx'
 import { filterEvidence } from '../lib/evidenceFilters.js'
 
@@ -40,7 +42,7 @@ function IconForFileType({ type }) {
   return <Icon className="h-4 w-4 shrink-0 text-[var(--tv-accent)]" aria-hidden="true" />
 }
 
-function DashboardHeader() {
+function DashboardHeader({ onOpenSettings }) {
   return (
     <header className="mb-8 flex flex-col gap-5 sm:mb-9 sm:flex-row sm:items-center sm:justify-between">
       <div>
@@ -49,6 +51,15 @@ function DashboardHeader() {
         <p className="mb-0 mt-2 text-sm text-[var(--tv-ink-68)]">Your digital evidence workspace.</p>
       </div>
       <div className="flex items-center justify-between gap-4 sm:justify-end">
+        <button
+          className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-[var(--tv-border)] bg-[var(--tv-offwhite)] text-[var(--tv-ink-68)] transition hover:bg-[var(--tv-accent-muted)] hover:text-[var(--tv-navy)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--tv-focus-ring)]"
+          type="button"
+          aria-label="Open settings"
+          title="Settings"
+          onClick={onOpenSettings}
+        >
+          <Settings className="h-[18px] w-[18px]" strokeWidth={1.8} aria-hidden="true" />
+        </button>
         <ThemeToggle />
         <div className="flex items-center gap-3 border-l border-[var(--tv-border)] pl-4">
           <span className="grid h-10 w-10 place-items-center rounded-full bg-[var(--tv-accent-muted)] text-[var(--tv-navy)]">
@@ -236,7 +247,9 @@ function DashboardPage() {
   const navigate = useNavigate()
   const [activeSection, setActiveSection] = useState(() => location.state?.activeSection ?? 'Overview')
   const [evidenceFilter, setEvidenceFilter] = useState('all')
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false)
   const filteredEvidence = filterEvidence(SAMPLE_EVIDENCE, evidenceFilter)
+  const closeSettings = useCallback(() => setIsSettingsOpen(false), [])
 
   return (
     <div className="min-h-screen bg-[var(--tv-lavender)] text-[var(--tv-navy)]">
@@ -245,11 +258,12 @@ function DashboardPage() {
         onSelect={setActiveSection}
         onSectionNavigate={(section) => navigate('/dashboard', { state: { activeSection: section } })}
       />
+      <SettingsPanel open={isSettingsOpen} onClose={closeSettings} />
       <main className="min-w-0 lg:ml-64">
         <div className="mx-auto w-full max-w-[1400px] px-5 py-7 sm:px-8 sm:py-9 lg:px-10 lg:py-10">
           {activeSection === 'Overview' ? (
             <>
-              <DashboardHeader />
+              <DashboardHeader onOpenSettings={() => setIsSettingsOpen(true)} />
               <EvidenceStats evidenceFilter={evidenceFilter} onFilterChange={setEvidenceFilter} />
               <AskTraceVaultCard />
               <RecentEvidence
