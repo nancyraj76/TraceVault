@@ -1,10 +1,8 @@
 import {
-  FileText,
   FlaskConical,
   FolderClosed,
   LayoutDashboard,
   LogOut,
-  Settings,
   Sparkles,
 } from 'lucide-react'
 import { Link, useLocation } from 'react-router-dom'
@@ -13,10 +11,8 @@ import traceVaultLogo from '../assets/icon_tracevault.png'
 const NAV_ITEMS = [
   { label: 'Overview', icon: LayoutDashboard },
   { label: 'Evidence Vault', icon: FolderClosed, to: '/evidence-vault' },
-  { label: 'Analysis', icon: FlaskConical },
+  { label: 'Analysis', icon: FlaskConical, to: '/analysis' },
   { label: 'AI Assistant', icon: Sparkles, to: '/assistant' },
-  { label: 'Reports', icon: FileText },
-  { label: 'Settings', icon: Settings },
 ]
 
 function DashboardSidebar({ activeSection, onSelect, onSectionNavigate }) {
